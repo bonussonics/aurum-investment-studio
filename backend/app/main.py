@@ -4,12 +4,18 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.api.asset_types import router as asset_types_router
 
 
 app = FastAPI(
     title="Aurum Investment Studio API",
     description="Investment portfolio and market intelligence platform",
     version="0.1.0"
+)
+
+app.include_router(
+    asset_types_router,
+    prefix="/api/v1"
 )
 
 
