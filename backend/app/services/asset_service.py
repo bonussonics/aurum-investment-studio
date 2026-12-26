@@ -3,7 +3,12 @@ from sqlalchemy.orm import Session
 
 from app.models.asset import Asset
 from app.models.asset_type import AssetType
-from app.schemas.asset import AssetCreate, AssetResponse
+from app.schemas.asset import (
+    AssetCreate,
+    AssetResponse,
+    AssetListResponse,
+    AssetUpdate,
+)
 
 from math import ceil
 from uuid import UUID
@@ -16,11 +21,13 @@ from app.schemas.asset import AssetListResponse
 class AssetTypeNotFoundError(Exception):
     pass
 
-
 class DuplicateAssetError(Exception):
     pass
 
 class AssetNotFoundError(Exception):
+    pass
+
+class AssetInactiveError(Exception):
     pass
 
 
@@ -175,3 +182,90 @@ def get_asset_by_id(
         raise AssetNotFoundError()
 
     return asset
+
+def update_asset(
+    db: Session,
+    asset_id: UUID,
+    data: AssetUpdate
+) -> AssetResponse:
+
+    try:
+        with db.begin():
+
+            asset = db.get(
+                Asset,
+                asset_id,
+                with_for_update=True
+            )
+
+            if asset is None:
+                raise AssetNotFoundError()
+
+            if not asset.is_active:
+                raise AssetInactiveError()
+
+            update_data = data.model_dump(
+                exclude_unset=True
+            )
+
+            if "asset_type_id" in update_data:
+
+                asset_type = db.get(
+                    AssetType,
+                    update_data["asset_type_id"]
+                )
+
+                if asset_type is None:
+                    raise AssetTypeNotFoundError()
+
+            for field, value in update_data.items():
+                setattr(asset, field, value)
+
+            db.flush()
+            db.refresh(asset)
+
+            response = AssetResponse.model_validate(asset)
+
+        return response
+
+    except IntegrityError as exc:
+
+        constraint = getattr(
+            getattr(exc.orig, "diag", None),
+            "constraint_name",
+            None
+        )
+
+        if constraint == "uq_assets_type_symbol_exchange":
+            raise DuplicateAssetError() from exc
+
+        if getattr(exc.orig, "sqlstate", None) == "23503":
+            raise AssetTypeNotFoundError() from exc
+
+        raise
+    
+def set_asset_active_status(
+    db: Session,
+    asset_id: UUID,
+    is_active: bool
+) -> AssetResponse:
+
+    with db.begin():
+
+        asset = db.get(
+            Asset,
+            asset_id,
+            with_for_update=True
+        )
+
+        if asset is None:
+            raise AssetNotFoundError()
+
+        asset.is_active = is_active
+
+        db.flush()
+        db.refresh(asset)
+
+        response = AssetResponse.model_validate(asset)
+
+    return response

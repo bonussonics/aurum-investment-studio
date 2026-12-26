@@ -6,6 +6,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Response,
     status,
 )
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ from app.schemas.asset import (
     AssetCreate,
     AssetResponse,
     AssetListResponse,
+    AssetUpdate,
 )
 
 from app.services.asset_service import (
@@ -25,6 +27,9 @@ from app.services.asset_service import (
     create_asset,
     get_assets,
     get_asset_by_id,
+    AssetInactiveError,
+    update_asset,
+    set_asset_active_status,
 )
 
 
@@ -142,5 +147,94 @@ def read_asset(
     except AssetNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail="Asset not found"
+        ) from exc
+        
+@router.patch(
+    "/{asset_id}",
+    response_model=AssetResponse,
+    summary="Update an existing asset",
+    responses={
+        404: {"description": "Asset or asset type not found"},
+        409: {"description": "Duplicate or inactive asset"}
+    }
+)
+def modify_asset(
+    asset_id: UUID,
+    data: AssetUpdate,
+    db: Session = Depends(get_db)
+):
+    try:
+        return update_asset(db, asset_id, data)
+
+    except AssetNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="Asset not found"
+        ) from exc
+
+    except AssetTypeNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="Asset type not found"
+        ) from exc
+
+    except DuplicateAssetError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Asset already exists"
+        ) from exc
+
+    except AssetInactiveError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Restore asset before updating"
+        ) from exc
+        
+@router.delete(
+    "/{asset_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Deactivate an asset"
+)
+def delete_asset(
+    asset_id: UUID,
+    db: Session = Depends(get_db)
+):
+    try:
+        set_asset_active_status(
+            db,
+            asset_id,
+            False
+        )
+
+        return Response(
+            status_code=status.HTTP_204_NO_CONTENT
+        )
+
+    except AssetNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="Asset not found"
+        ) from exc
+        
+@router.patch(
+    "/{asset_id}/restore",
+    response_model=AssetResponse,
+    summary="Restore an inactive asset"
+)
+def restore_asset(
+    asset_id: UUID,
+    db: Session = Depends(get_db)
+):
+    try:
+        return set_asset_active_status(
+            db,
+            asset_id,
+            True
+        )
+
+    except AssetNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
             detail="Asset not found"
         ) from exc
