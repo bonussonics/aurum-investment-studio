@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.api.asset_types import router as asset_types_router
+from app.api.assets import router as assets_router
 
 
 app = FastAPI(
@@ -15,6 +16,11 @@ app = FastAPI(
 
 app.include_router(
     asset_types_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    assets_router,
     prefix="/api/v1"
 )
 
