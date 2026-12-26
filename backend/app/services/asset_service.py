@@ -5,12 +5,22 @@ from app.models.asset import Asset
 from app.models.asset_type import AssetType
 from app.schemas.asset import AssetCreate, AssetResponse
 
+from math import ceil
+from uuid import UUID
+
+from sqlalchemy import func, or_, select
+
+from app.schemas.asset import AssetListResponse
+
 
 class AssetTypeNotFoundError(Exception):
     pass
 
 
 class DuplicateAssetError(Exception):
+    pass
+
+class AssetNotFoundError(Exception):
     pass
 
 
@@ -59,3 +69,109 @@ def create_asset(
             raise AssetTypeNotFoundError() from exc
 
         raise
+    
+def get_assets(
+    db: Session,
+    page: int = 1,
+    page_size: int = 20,
+    search: str | None = None,
+    asset_type_id: int | None = None,
+    currency: str | None = None,
+    is_active: bool | None = True,
+    sort_by: str = "created_at",
+    order: str = "desc"
+) -> AssetListResponse:
+
+    statement = select(Asset)
+
+    # 1. Search
+    if search and search.strip():
+        keyword = search.strip()
+
+        statement = statement.where(
+            or_(
+                Asset.symbol.icontains(keyword, autoescape=True),
+                Asset.name.icontains(keyword, autoescape=True)
+            )
+        )
+
+    # 2. Filter by Asset Type
+    if asset_type_id is not None:
+        statement = statement.where(
+            Asset.asset_type_id == asset_type_id
+        )
+
+    # 3. Filter by Currency
+    if currency:
+        statement = statement.where(
+            Asset.currency == currency.upper()
+        )
+
+    # 4. Filter by Status
+    if is_active is not None:
+        statement = statement.where(
+            Asset.is_active.is_(is_active)
+        )
+
+    # 5. Count total records
+    count_statement = select(
+        func.count()
+    ).select_from(statement.subquery())
+
+    total = db.execute(
+        count_statement
+    ).scalar_one()
+
+    # 6. Sorting
+    sort_columns = {
+        "symbol": Asset.symbol,
+        "name": Asset.name,
+        "currency": Asset.currency,
+        "created_at": Asset.created_at,
+        "updated_at": Asset.updated_at,
+    }
+
+    sort_column = sort_columns[sort_by]
+
+    if order == "asc":
+        statement = statement.order_by(
+            sort_column.asc(),
+            Asset.id.asc()
+        )
+    else:
+        statement = statement.order_by(
+            sort_column.desc(),
+            Asset.id.asc()
+        )
+
+    # 7. Pagination
+    offset = (page - 1) * page_size
+
+    statement = statement.offset(offset).limit(page_size)
+
+    # 8. Execute query
+    assets = db.scalars(statement).all()
+
+    # 9. Return response
+    return AssetListResponse(
+        items=[
+            AssetResponse.model_validate(asset)
+            for asset in assets
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=ceil(total / page_size)
+    )
+    
+def get_asset_by_id(
+    db: Session,
+    asset_id: UUID
+) -> Asset:
+
+    asset = db.get(Asset, asset_id)
+
+    if asset is None:
+        raise AssetNotFoundError()
+
+    return asset
