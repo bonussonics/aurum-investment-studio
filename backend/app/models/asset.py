@@ -9,6 +9,10 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
     true,
+    CheckConstraint,
+    Index,
+    Integer,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -19,13 +23,43 @@ class Asset(Base):
     __tablename__ = "assets"
 
     __table_args__ = (
-        UniqueConstraint(
-            "asset_type_id",
-            "symbol",
-            "exchange",
-            name="uq_assets_type_symbol_exchange"
-        ),
-    )
+    CheckConstraint(
+        "exchange IS NULL OR broker_id IS NULL",
+        name="ck_assets_exchange_or_broker"
+    ),
+
+    Index(
+        "uq_assets_exchange_symbol",
+        "asset_type_id",
+        "symbol",
+        "exchange",
+        unique=True,
+        postgresql_where=text(
+            "exchange IS NOT NULL"
+        )
+    ),
+
+    Index(
+        "uq_assets_broker_symbol",
+        "asset_type_id",
+        "symbol",
+        "broker_id",
+        unique=True,
+        postgresql_where=text(
+            "broker_id IS NOT NULL"
+        )
+    ),
+
+    Index(
+        "uq_assets_unlisted_symbol",
+        "asset_type_id",
+        "symbol",
+        unique=True,
+        postgresql_where=text(
+            "exchange IS NULL AND broker_id IS NULL"
+        )
+    ),
+)
 
     id: Mapped[uuid.UUID] = mapped_column(
         primary_key=True,
@@ -57,9 +91,24 @@ class Asset(Base):
     nullable=False
     )
 
-    exchange: Mapped[str] = mapped_column(
-        String(50),
-        nullable=False
+    exchange: Mapped[str | None] = mapped_column(
+    String(50),
+    ForeignKey(
+        "exchanges.code",
+        name="fk_assets_exchange",
+        ondelete="RESTRICT"
+    ),
+    nullable=True
+    )
+    
+    broker_id: Mapped[int | None] = mapped_column(
+    Integer,
+    ForeignKey(
+        "brokers.id",
+        name="fk_assets_broker",
+        ondelete="RESTRICT"
+    ),
+    nullable=True
     )
 
     unit: Mapped[str] = mapped_column(

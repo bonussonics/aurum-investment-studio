@@ -32,6 +32,9 @@ from app.services.asset_service import (
     set_asset_active_status,
     InvalidCurrencyError,
     InvalidAssetUnitError,
+    InvalidExchangeError,
+    InvalidBrokerError,
+    InvalidAssetMarketError,
 )
 
 
@@ -48,9 +51,18 @@ router = APIRouter(
     summary="Create a new asset",
     responses={
         404: {"description": "Asset type not found"},
-        409: {"description": "Asset already exists"}
+        409: {"description": "Asset already exists"},
+        422: {
+            "description": (
+                "Invalid currency, unit, exchange, "
+                "broker or asset market configuration"
+            )
+        }
     }
+    
 )
+
+
 def create_new_asset(
     data: AssetCreate,
     db: Session = Depends(get_db)
@@ -80,6 +92,16 @@ def create_new_asset(
         raise HTTPException(
             status_code=422,
             detail="Invalid or inactive asset unit"
+        ) from exc
+        
+    except (
+        InvalidExchangeError,
+        InvalidBrokerError,
+        InvalidAssetMarketError
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc)
         ) from exc
         
 @router.get(
@@ -169,7 +191,13 @@ def read_asset(
     summary="Update an existing asset",
     responses={
         404: {"description": "Asset or asset type not found"},
-        409: {"description": "Duplicate or inactive asset"}
+        409: {"description": "Duplicate or inactive asset"},
+        422: {
+            "description": (
+                "Invalid currency, unit, exchange, "
+                "broker or asset market configuration"
+            )
+        }
     }
 )
 def modify_asset(
@@ -214,6 +242,16 @@ def modify_asset(
         raise HTTPException(
             status_code=422,
             detail="Invalid or inactive asset unit"
+        ) from exc
+        
+    except (
+        InvalidExchangeError,
+        InvalidBrokerError,
+        InvalidAssetMarketError
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc)
         ) from exc
         
 @router.delete(
@@ -263,3 +301,4 @@ def restore_asset(
             status_code=404,
             detail="Asset not found"
         ) from exc
+    

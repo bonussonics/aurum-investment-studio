@@ -20,6 +20,9 @@ from app.schemas.asset import AssetListResponse
 from app.models.currency import Currency
 from app.models.asset_unit import AssetUnit
 
+from app.models.exchange import Exchange
+from app.models.broker import Broker
+
 
 class AssetTypeNotFoundError(Exception):
     pass
@@ -37,7 +40,12 @@ class InvalidCurrencyError(Exception):
     pass
 class InvalidAssetUnitError(Exception):
     pass
-
+class InvalidExchangeError(Exception):
+    pass
+class InvalidBrokerError(Exception):
+    pass
+class InvalidAssetMarketError(Exception):
+    pass
 
 
 def validate_asset_master_data(
@@ -65,6 +73,109 @@ def validate_asset_master_data(
 
         if unit_record is None or not unit_record.is_active:
             raise InvalidAssetUnitError()
+    
+def validate_asset_market(
+    db: Session,
+    asset_type: AssetType,
+    exchange: str | None,
+    broker_id: int | None
+) -> None:
+
+    asset_type_code = asset_type.code
+
+    # 1. Prevent simultaneous exchange and broker
+    if exchange is not None and broker_id is not None:
+        raise InvalidAssetMarketError(
+            "Exchange and broker cannot be specified together"
+        )
+
+    # 2. Validate exchange
+    exchange_record = None
+
+    if exchange is not None:
+        exchange_record = db.get(
+            Exchange,
+            exchange
+        )
+
+        if (
+            exchange_record is None
+            or not exchange_record.is_active
+        ):
+            raise InvalidExchangeError(
+                "Exchange does not exist or is inactive"
+            )
+
+    # 3. Validate broker
+    if broker_id is not None:
+        broker = db.get(
+            Broker,
+            broker_id
+        )
+
+        if broker is None or not broker.is_active:
+            raise InvalidBrokerError(
+                "Broker does not exist or is inactive"
+            )
+
+    # 4. Validate CFD
+    if asset_type_code == "CFD":
+        if broker_id is None:
+            raise InvalidAssetMarketError(
+                "CFD requires a broker"
+            )
+
+        return
+
+    # 5. Only CFD can specify a broker
+    if broker_id is not None:
+        raise InvalidAssetMarketError(
+            "Broker is only allowed for CFD assets"
+        )
+
+    # 6. Exchange required asset types
+    exchange_required_types = {
+        "TH_STOCK",
+        "US_STOCK",
+        "ETF"
+    }
+
+    if (
+        asset_type_code in exchange_required_types
+        and exchange_record is None
+    ):
+        raise InvalidAssetMarketError(
+            f"{asset_type_code} requires an exchange"
+        )
+
+    # 7. Validate Thai stock exchange
+    if (
+        asset_type_code == "TH_STOCK"
+        and exchange_record is not None
+        and exchange_record.country_code != "TH"
+    ):
+        raise InvalidAssetMarketError(
+            "Thai stocks require a Thai exchange"
+        )
+
+    # 8. Validate US stock exchange
+    if (
+        asset_type_code == "US_STOCK"
+        and exchange_record is not None
+        and exchange_record.country_code != "US"
+    ):
+        raise InvalidAssetMarketError(
+            "US stocks require a US exchange"
+        )
+
+    # 9. Physical Thai gold
+    if (
+        asset_type_code == "THAI_GOLD"
+        and exchange is not None
+    ):
+        raise InvalidAssetMarketError(
+            "Thai physical gold cannot have an exchange"
+        )
 
 def create_asset(
     db: Session,
@@ -74,6 +185,7 @@ def create_asset(
     try:
         with db.begin():
 
+            # Validate asset type
             asset_type = db.get(
                 AssetType,
                 data.asset_type_id
@@ -81,43 +193,40 @@ def create_asset(
 
             if asset_type is None:
                 raise AssetTypeNotFoundError()
-            
+
+            # Validate currency and unit
             validate_asset_master_data(
                 db=db,
                 currency=data.currency,
                 unit=data.unit
             )
 
+            # Validate exchange and broker
+            validate_asset_market(
+                db=db,
+                asset_type=asset_type,
+                exchange=data.exchange,
+                broker_id=data.broker_id
+            )
+
+            # Create asset
             asset = Asset(
                 **data.model_dump()
             )
 
             db.add(asset)
-
             db.flush()
-
             db.refresh(asset)
 
-            response = AssetResponse.model_validate(asset)
+            response = AssetResponse.model_validate(
+                asset
+            )
 
         return response
 
     except IntegrityError as exc:
         handle_asset_integrity_error(exc)
-
-        # constraint = getattr(
-        #     getattr(exc.orig, "diag", None),
-        #     "constraint_name",
-        #     None
-        # )
-
-        # if constraint == "uq_assets_type_symbol_exchange":
-        #     raise DuplicateAssetError() from exc
-
-        # if getattr(exc.orig, "sqlstate", None) == "23503":
-        #     raise AssetTypeNotFoundError() from exc
-
-        # raise
+        raise
     
 def get_assets(
     db: Session,
@@ -249,51 +358,63 @@ def update_asset(
             update_data = data.model_dump(
                 exclude_unset=True
             )
-            
+
+            # Resolve effective asset type
+            asset_type_id = update_data.get(
+                "asset_type_id",
+                asset.asset_type_id
+            )
+
+            asset_type = db.get(
+                AssetType,
+                asset_type_id
+            )
+
+            if asset_type is None:
+                raise AssetTypeNotFoundError()
+
+            # Resolve effective exchange and broker
+            exchange = update_data.get(
+                "exchange",
+                asset.exchange
+            )
+
+            broker_id = update_data.get(
+                "broker_id",
+                asset.broker_id
+            )
+
+            # Validate currency and unit
             validate_asset_master_data(
                 db=db,
                 currency=update_data.get("currency"),
                 unit=update_data.get("unit")
             )
 
-            if "asset_type_id" in update_data:
+            # Validate final market configuration
+            validate_asset_market(
+                db=db,
+                asset_type=asset_type,
+                exchange=exchange,
+                broker_id=broker_id
+            )
 
-                asset_type = db.get(
-                    AssetType,
-                    update_data["asset_type_id"]
-                )
-
-                if asset_type is None:
-                    raise AssetTypeNotFoundError()
-
+            # Apply changes
             for field, value in update_data.items():
                 setattr(asset, field, value)
 
             db.flush()
             db.refresh(asset)
 
-            response = AssetResponse.model_validate(asset)
+            response = AssetResponse.model_validate(
+                asset
+            )
 
         return response
 
     except IntegrityError as exc:
-        
         handle_asset_integrity_error(exc)
-
-
-        # constraint = getattr(
-        #     getattr(exc.orig, "diag", None),
-        #     "constraint_name",
-        #     None
-        # )
-
-        # if constraint == "uq_assets_type_symbol_exchange":
-        #     raise DuplicateAssetError() from exc
-
-        # if getattr(exc.orig, "sqlstate", None) == "23503":
-        #     raise AssetTypeNotFoundError() from exc
-
-        # raise
+        raise
     
 def set_asset_active_status(
     db: Session,
@@ -325,22 +446,43 @@ def handle_asset_integrity_error(
     exc: IntegrityError
 ) -> None:
 
-    constraint = getattr(
+    constraint_name = getattr(
         getattr(exc.orig, "diag", None),
         "constraint_name",
         None
     )
 
-    if constraint == "uq_assets_type_symbol_exchange":
+    duplicate_indexes = {
+        "uq_assets_exchange_symbol",
+        "uq_assets_broker_symbol",
+        "uq_assets_unlisted_symbol"
+    }
+
+    if constraint_name in duplicate_indexes:
         raise DuplicateAssetError() from exc
 
-    if constraint == "assets_asset_type_id_fkey":
+    if constraint_name == "assets_asset_type_id_fkey":
         raise AssetTypeNotFoundError() from exc
 
-    if constraint == "fk_assets_currency":
+    if constraint_name == "fk_assets_currency":
         raise InvalidCurrencyError() from exc
 
-    if constraint == "fk_assets_unit":
+    if constraint_name == "fk_assets_unit":
         raise InvalidAssetUnitError() from exc
+
+    if constraint_name == "fk_assets_exchange":
+        raise InvalidExchangeError(
+            "Exchange does not exist"
+        ) from exc
+
+    if constraint_name == "fk_assets_broker":
+        raise InvalidBrokerError(
+            "Broker does not exist"
+        ) from exc
+
+    if constraint_name == "ck_assets_exchange_or_broker":
+        raise InvalidAssetMarketError(
+            "Exchange and broker cannot be specified together"
+        ) from exc
 
     raise exc

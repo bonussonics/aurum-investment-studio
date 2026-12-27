@@ -9,6 +9,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.models.exchange import Exchange
+from app.models.broker import Broker
 
 class AssetCreate(BaseModel):
 
@@ -33,9 +35,15 @@ class AssetCreate(BaseModel):
         pattern=r"^[A-Z]{3}$"
     )
 
-    exchange: str = Field(
-        min_length=1,
-        max_length=50
+    exchange: str | None = Field(
+    default=None,
+    min_length=1,
+    max_length=50
+    )
+
+    broker_id: int | None = Field(
+    default=None,
+    gt=0
     )
 
     unit: str = Field(
@@ -65,7 +73,8 @@ class AssetResponse(BaseModel):
     symbol: str
     name: str
     currency: str
-    exchange: str
+    exchange: str | None
+    broker_id: int | None
     unit: str
     is_active: bool
     created_at: datetime
@@ -113,9 +122,14 @@ class AssetUpdate(BaseModel):
     )
 
     exchange: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=50
+    default=None,
+    min_length=1,
+    max_length=50
+    )
+
+    broker_id: int | None = Field(
+    default=None,
+    gt=0
     )
 
     unit: str | None = Field(
