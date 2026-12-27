@@ -4,7 +4,6 @@ from uuid import UUID
 from fastapi import (
     APIRouter,
     Depends,
-    HTTPException,
     Query,
     Response,
     status,
@@ -21,20 +20,11 @@ from app.schemas.asset import (
 )
 
 from app.services.asset_service import (
-    AssetTypeNotFoundError,
-    DuplicateAssetError,
-    AssetNotFoundError,
     create_asset,
     get_assets,
     get_asset_by_id,
-    AssetInactiveError,
     update_asset,
     set_asset_active_status,
-    InvalidCurrencyError,
-    InvalidAssetUnitError,
-    InvalidExchangeError,
-    InvalidBrokerError,
-    InvalidAssetMarketError,
 )
 
 
@@ -52,58 +42,17 @@ router = APIRouter(
     responses={
         404: {"description": "Asset type not found"},
         409: {"description": "Asset already exists"},
-        422: {
-            "description": (
-                "Invalid currency, unit, exchange, "
-                "broker or asset market configuration"
-            )
-        }
+        422: {"description": "Invalid asset data"},
+        503: {"description": "Database unavailable"}
     }
-    
 )
-
-
 def create_new_asset(
     data: AssetCreate,
     db: Session = Depends(get_db)
 ):
+    return create_asset(db, data)
 
-    try:
-        return create_asset(db, data)
 
-    except AssetTypeNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Asset type not found"
-        ) from exc
-
-    except DuplicateAssetError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Asset already exists"
-        ) from exc
-    except InvalidCurrencyError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid or inactive currency"
-        ) from exc
-
-    except InvalidAssetUnitError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid or inactive asset unit"
-        ) from exc
-        
-    except (
-        InvalidExchangeError,
-        InvalidBrokerError,
-        InvalidAssetMarketError
-    ) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(exc)
-        ) from exc
-        
 @router.get(
     "",
     response_model=AssetListResponse,
@@ -163,7 +112,8 @@ def list_assets(
         sort_by=sort_by,
         order=order
     )
-    
+
+
 @router.get(
     "/{asset_id}",
     response_model=AssetResponse,
@@ -176,15 +126,9 @@ def read_asset(
     asset_id: UUID,
     db: Session = Depends(get_db)
 ):
-    try:
-        return get_asset_by_id(db, asset_id)
+    return get_asset_by_id(db, asset_id)
 
-    except AssetNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Asset not found"
-        ) from exc
-        
+
 @router.patch(
     "/{asset_id}",
     response_model=AssetResponse,
@@ -192,12 +136,8 @@ def read_asset(
     responses={
         404: {"description": "Asset or asset type not found"},
         409: {"description": "Duplicate or inactive asset"},
-        422: {
-            "description": (
-                "Invalid currency, unit, exchange, "
-                "broker or asset market configuration"
-            )
-        }
+        422: {"description": "Invalid asset data"},
+        503: {"description": "Database unavailable"}
     }
 )
 def modify_asset(
@@ -205,100 +145,42 @@ def modify_asset(
     data: AssetUpdate,
     db: Session = Depends(get_db)
 ):
-    try:
-        return update_asset(db, asset_id, data)
+    return update_asset(db, asset_id, data)
 
-    except AssetNotFoundError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail="Asset not found"
-        ) from exc
 
-    except AssetTypeNotFoundError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail="Asset type not found"
-        ) from exc
-
-    except DuplicateAssetError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail="Asset already exists"
-        ) from exc
-
-    except AssetInactiveError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail="Restore asset before updating"
-        ) from exc
-        
-    except InvalidCurrencyError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid or inactive currency"
-        ) from exc
-
-    except InvalidAssetUnitError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid or inactive asset unit"
-        ) from exc
-        
-    except (
-        InvalidExchangeError,
-        InvalidBrokerError,
-        InvalidAssetMarketError
-    ) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(exc)
-        ) from exc
-        
 @router.delete(
     "/{asset_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Deactivate an asset"
+    summary="Deactivate an asset",
+    responses={
+        404: {"description": "Asset not found"}
+    }
 )
 def delete_asset(
     asset_id: UUID,
     db: Session = Depends(get_db)
 ):
-    try:
-        set_asset_active_status(
-            db,
-            asset_id,
-            False
-        )
+    set_asset_active_status(db, asset_id, False)
 
-        return Response(
-            status_code=status.HTTP_204_NO_CONTENT
-        )
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT
+    )
 
-    except AssetNotFoundError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail="Asset not found"
-        ) from exc
-        
+
 @router.patch(
     "/{asset_id}/restore",
     response_model=AssetResponse,
-    summary="Restore an inactive asset"
+    summary="Restore an inactive asset",
+    responses={
+        404: {"description": "Asset not found"}
+    }
 )
 def restore_asset(
     asset_id: UUID,
     db: Session = Depends(get_db)
 ):
-    try:
-        return set_asset_active_status(
-            db,
-            asset_id,
-            True
-        )
-
-    except AssetNotFoundError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail="Asset not found"
-        ) from exc
-    
+    return set_asset_active_status(
+        db,
+        asset_id,
+        True
+    )

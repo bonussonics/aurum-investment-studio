@@ -23,29 +23,17 @@ from app.models.asset_unit import AssetUnit
 from app.models.exchange import Exchange
 from app.models.broker import Broker
 
-
-class AssetTypeNotFoundError(Exception):
-    pass
-
-class DuplicateAssetError(Exception):
-    pass
-
-class AssetNotFoundError(Exception):
-    pass
-
-class AssetInactiveError(Exception):
-    pass
-
-class InvalidCurrencyError(Exception):
-    pass
-class InvalidAssetUnitError(Exception):
-    pass
-class InvalidExchangeError(Exception):
-    pass
-class InvalidBrokerError(Exception):
-    pass
-class InvalidAssetMarketError(Exception):
-    pass
+from app.core.exceptions import (
+    AssetTypeNotFoundError,
+    AssetNotFoundError,
+    DuplicateAssetError,
+    AssetInactiveError,
+    InvalidCurrencyError,
+    InvalidAssetUnitError,
+    InvalidExchangeError,
+    InvalidBrokerError,
+    InvalidAssetMarketError,
+)
 
 
 def validate_asset_master_data(

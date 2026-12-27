@@ -6,13 +6,17 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.api.asset_types import router as asset_types_router
 from app.api.assets import router as assets_router
-
+from app.core.exception_handlers import (
+    register_exception_handlers
+)
 
 app = FastAPI(
     title="Aurum Investment Studio API",
     description="Investment portfolio and market intelligence platform",
     version="0.1.0"
 )
+
+register_exception_handlers(app)
 
 app.include_router(
     asset_types_router,
