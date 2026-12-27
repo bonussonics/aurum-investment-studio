@@ -5,10 +5,13 @@ from alembic import context
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import engine
+
 from app.models.asset_type import AssetType
 from app.models.asset import Asset
 from app.models.currency import Currency
 from app.models.asset_unit import AssetUnit
+from app.models.exchange import Exchange
+from app.models.broker import Broker
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
