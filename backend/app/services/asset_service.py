@@ -17,6 +17,9 @@ from sqlalchemy import func, or_, select
 
 from app.schemas.asset import AssetListResponse
 
+from app.models.currency import Currency
+from app.models.asset_unit import AssetUnit
+
 
 class AssetTypeNotFoundError(Exception):
     pass
@@ -30,6 +33,38 @@ class AssetNotFoundError(Exception):
 class AssetInactiveError(Exception):
     pass
 
+class InvalidCurrencyError(Exception):
+    pass
+class InvalidAssetUnitError(Exception):
+    pass
+
+
+
+def validate_asset_master_data(
+    db: Session,
+    currency: str | None = None,
+    unit: str | None = None
+) -> None:
+
+    if currency is not None:
+
+        currency_record = db.get(
+            Currency,
+            currency
+        )
+
+        if currency_record is None or not currency_record.is_active:
+            raise InvalidCurrencyError()
+
+    if unit is not None:
+
+        unit_record = db.get(
+            AssetUnit,
+            unit
+        )
+
+        if unit_record is None or not unit_record.is_active:
+            raise InvalidAssetUnitError()
 
 def create_asset(
     db: Session,
@@ -46,6 +81,12 @@ def create_asset(
 
             if asset_type is None:
                 raise AssetTypeNotFoundError()
+            
+            validate_asset_master_data(
+                db=db,
+                currency=data.currency,
+                unit=data.unit
+            )
 
             asset = Asset(
                 **data.model_dump()
@@ -62,20 +103,21 @@ def create_asset(
         return response
 
     except IntegrityError as exc:
+        handle_asset_integrity_error(exc)
 
-        constraint = getattr(
-            getattr(exc.orig, "diag", None),
-            "constraint_name",
-            None
-        )
+        # constraint = getattr(
+        #     getattr(exc.orig, "diag", None),
+        #     "constraint_name",
+        #     None
+        # )
 
-        if constraint == "uq_assets_type_symbol_exchange":
-            raise DuplicateAssetError() from exc
+        # if constraint == "uq_assets_type_symbol_exchange":
+        #     raise DuplicateAssetError() from exc
 
-        if getattr(exc.orig, "sqlstate", None) == "23503":
-            raise AssetTypeNotFoundError() from exc
+        # if getattr(exc.orig, "sqlstate", None) == "23503":
+        #     raise AssetTypeNotFoundError() from exc
 
-        raise
+        # raise
     
 def get_assets(
     db: Session,
@@ -207,6 +249,12 @@ def update_asset(
             update_data = data.model_dump(
                 exclude_unset=True
             )
+            
+            validate_asset_master_data(
+                db=db,
+                currency=update_data.get("currency"),
+                unit=update_data.get("unit")
+            )
 
             if "asset_type_id" in update_data:
 
@@ -229,20 +277,23 @@ def update_asset(
         return response
 
     except IntegrityError as exc:
+        
+        handle_asset_integrity_error(exc)
 
-        constraint = getattr(
-            getattr(exc.orig, "diag", None),
-            "constraint_name",
-            None
-        )
 
-        if constraint == "uq_assets_type_symbol_exchange":
-            raise DuplicateAssetError() from exc
+        # constraint = getattr(
+        #     getattr(exc.orig, "diag", None),
+        #     "constraint_name",
+        #     None
+        # )
 
-        if getattr(exc.orig, "sqlstate", None) == "23503":
-            raise AssetTypeNotFoundError() from exc
+        # if constraint == "uq_assets_type_symbol_exchange":
+        #     raise DuplicateAssetError() from exc
 
-        raise
+        # if getattr(exc.orig, "sqlstate", None) == "23503":
+        #     raise AssetTypeNotFoundError() from exc
+
+        # raise
     
 def set_asset_active_status(
     db: Session,
@@ -269,3 +320,27 @@ def set_asset_active_status(
         response = AssetResponse.model_validate(asset)
 
     return response
+
+def handle_asset_integrity_error(
+    exc: IntegrityError
+) -> None:
+
+    constraint = getattr(
+        getattr(exc.orig, "diag", None),
+        "constraint_name",
+        None
+    )
+
+    if constraint == "uq_assets_type_symbol_exchange":
+        raise DuplicateAssetError() from exc
+
+    if constraint == "assets_asset_type_id_fkey":
+        raise AssetTypeNotFoundError() from exc
+
+    if constraint == "fk_assets_currency":
+        raise InvalidCurrencyError() from exc
+
+    if constraint == "fk_assets_unit":
+        raise InvalidAssetUnitError() from exc
+
+    raise exc

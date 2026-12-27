@@ -30,6 +30,8 @@ from app.services.asset_service import (
     AssetInactiveError,
     update_asset,
     set_asset_active_status,
+    InvalidCurrencyError,
+    InvalidAssetUnitError,
 )
 
 
@@ -67,6 +69,17 @@ def create_new_asset(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Asset already exists"
+        ) from exc
+    except InvalidCurrencyError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid or inactive currency"
+        ) from exc
+
+    except InvalidAssetUnitError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid or inactive asset unit"
         ) from exc
         
 @router.get(
@@ -189,6 +202,18 @@ def modify_asset(
         raise HTTPException(
             status_code=409,
             detail="Restore asset before updating"
+        ) from exc
+        
+    except InvalidCurrencyError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid or inactive currency"
+        ) from exc
+
+    except InvalidAssetUnitError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid or inactive asset unit"
         ) from exc
         
 @router.delete(

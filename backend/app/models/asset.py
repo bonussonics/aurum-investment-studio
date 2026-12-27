@@ -48,8 +48,13 @@ class Asset(Base):
     )
 
     currency: Mapped[str] = mapped_column(
-        String(3),
-        nullable=False
+    String(3),
+    ForeignKey(
+        "currencies.code",
+        name="fk_assets_currency",
+        ondelete="RESTRICT"
+    ),
+    nullable=False
     )
 
     exchange: Mapped[str] = mapped_column(
@@ -58,8 +63,13 @@ class Asset(Base):
     )
 
     unit: Mapped[str] = mapped_column(
-        String(30),
-        nullable=False
+    String(30),
+    ForeignKey(
+        "asset_units.code",
+        name="fk_assets_unit",
+        ondelete="RESTRICT"
+    ),
+    nullable=False
     )
 
     is_active: Mapped[bool] = mapped_column(
